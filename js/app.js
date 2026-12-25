@@ -86,28 +86,104 @@
   let pFinishTimeout = null;
 
   /* -----------------------------------------------------------
-   * AUDIO & VOICE COUNTDOWN ENGINE (Local WAV 01.wav - 30.wav)
+   * AUDIO & VOICE COUNTDOWN ENGINE (Mobile-safe Web Audio + Single Audio Fallback)
    * ----------------------------------------------------------- */
-  const AUDIO_CACHE = {};
-  let currentAudio = null;
+  const AUDIO_BUFFERS = {};
+  let audioCtx = null;
+  let activeSource = null;
+  let audioUnlocked = false;
+  let preloadStarted = false;
+  const sharedAudio = new Audio();
+  sharedAudio.preload = "auto";
+  sharedAudio.playsInline = true;
+
   function pad2(n) { return String(n).padStart(2, "0"); }
+  function getAudioCtx() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        try { audioCtx = new AC(); } catch { audioCtx = null; }
+      }
+    }
+    return audioCtx;
+  }
+  function loadAudioBuffer(key) {
+    const ctx = getAudioCtx();
+    if (!ctx || AUDIO_BUFFERS[key] || location.protocol === "file:") return;
+    AUDIO_BUFFERS[key] = fetch(`assets/audio/${key}.wav`)
+      .then(r => r.ok ? r.arrayBuffer() : null)
+      .then(buf => buf ? ctx.decodeAudioData(buf) : null)
+      .then(decoded => { AUDIO_BUFFERS[key] = decoded || null; return decoded; })
+      .catch(() => { AUDIO_BUFFERS[key] = null; return null; });
+  }
+  function preloadAllCountAudio() {
+    if (preloadStarted || location.protocol === "file:") return;
+    preloadStarted = true;
+    for (let i = 1; i <= 30; i++) loadAudioBuffer(pad2(i));
+  }
+  function unlockAudio() {
+    const ctx = getAudioCtx();
+    if (ctx) {
+      if (ctx.state === "suspended") {
+        try { ctx.resume(); } catch {}
+      }
+      if (!audioUnlocked) {
+        try {
+          const silent = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch {}
+        audioUnlocked = true;
+      }
+      preloadAllCountAudio();
+    }
+  }
+  function stopVoiceCount() {
+    if (activeSource) {
+      try { activeSource.stop(0); } catch {}
+      activeSource = null;
+    }
+    try { sharedAudio.pause(); sharedAudio.currentTime = 0; } catch {}
+  }
+  function playWithSharedAudio(key) {
+    try {
+      sharedAudio.pause();
+      sharedAudio.src = `assets/audio/${key}.wav`;
+      sharedAudio.currentTime = 0;
+      const p = sharedAudio.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {}
+  }
   function playCountAudio(n) {
     if (soundMode === "off") return;
     const num = Number(n);
     if (!num || num < 1) return;
     const fileNum = ((Math.round(num) - 1) % 30) + 1;
     const key = pad2(fileNum);
-    try {
-      if (currentAudio) { currentAudio.pause(); currentAudio.currentTime = 0; }
-      if (!AUDIO_CACHE[key]) {
-        AUDIO_CACHE[key] = new Audio(`assets/audio/${key}.wav`);
+
+    stopVoiceCount();
+    const ctx = getAudioCtx();
+    if (ctx && location.protocol !== "file:") {
+      if (ctx.state === "suspended") {
+        try { ctx.resume(); } catch {}
       }
-      const a = AUDIO_CACHE[key];
-      currentAudio = a;
-      a.currentTime = 0;
-      const p = a.play();
-      if (p && typeof p.catch === "function") p.catch(() => {});
-    } catch {}
+      const cached = AUDIO_BUFFERS[key];
+      if (cached && cached instanceof AudioBuffer) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = cached;
+          src.connect(ctx.destination);
+          activeSource = src;
+          src.onended = () => { if (activeSource === src) activeSource = null; };
+          src.start(0);
+          return;
+        } catch {}
+      }
+      if (!cached) loadAudioBuffer(key);
+    }
+    playWithSharedAudio(key);
   }
   function stopTimersOnly() {
     if (pTimer) { clearInterval(pTimer); pTimer = null; }
@@ -115,10 +191,6 @@
     if (pBeatTimer) { clearInterval(pBeatTimer); pBeatTimer = null; }
     if (pFinishTimeout) { clearTimeout(pFinishTimeout); pFinishTimeout = null; }
   }
-  function stopVoiceCount() {
-    if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch {} }
-  }
-  function getAudioCtx() { return null; }
   function playTone() {}
   function playBeep() {}
   function playBeatTick() {}
@@ -127,6 +199,11 @@
   function beep() {}
   function numToVi(n) { return String(n); }
   function cancelSpeech() { stopVoiceCount(); }
+
+  // Mở khóa AudioContext ngay ở lần chạm đầu tiên trên điện thoại
+  ["touchstart", "click"].forEach(ev => {
+    document.addEventListener(ev, () => unlockAudio(), { once: true, passive: true });
+  });
 
   function toast(msg) {
     const el = document.getElementById("toast");
