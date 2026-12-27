@@ -3,7 +3,7 @@
  * =========================================================== */
 
 window.APP_DATA = (function() {
-  const APP_VERSION = "0.36";
+  const APP_VERSION = "";
 
   const BODY_PARTS = [
     { id: "all", label: "Tất cả" },
