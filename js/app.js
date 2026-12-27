@@ -110,7 +110,7 @@
   function loadAudioBuffer(key) {
     const ctx = getAudioCtx();
     if (!ctx || AUDIO_BUFFERS[key] || location.protocol === "file:") return;
-    AUDIO_BUFFERS[key] = fetch(`assets/audio/${key}.wav`)
+    AUDIO_BUFFERS[key] = fetch(`assets/audio/${key}.mp3`)
       .then(r => r.ok ? r.arrayBuffer() : null)
       .then(buf => buf ? ctx.decodeAudioData(buf) : null)
       .then(decoded => { AUDIO_BUFFERS[key] = decoded || null; return decoded; })
@@ -119,7 +119,7 @@
   function preloadAllCountAudio() {
     if (preloadStarted || location.protocol === "file:") return;
     preloadStarted = true;
-    for (let i = 1; i <= 30; i++) loadAudioBuffer(pad2(i));
+    for (let i = 1; i <= 40; i++) loadAudioBuffer(pad2(i));
   }
   function unlockAudio() {
     const ctx = getAudioCtx();
@@ -150,7 +150,7 @@
   function playWithSharedAudio(key) {
     try {
       sharedAudio.pause();
-      sharedAudio.src = `assets/audio/${key}.wav`;
+      sharedAudio.src = `assets/audio/${key}.mp3`;
       sharedAudio.currentTime = 0;
       const p = sharedAudio.play();
       if (p && typeof p.catch === "function") p.catch(() => {});
@@ -160,7 +160,7 @@
     if (soundMode === "off") return;
     const num = Number(n);
     if (!num || num < 1) return;
-    const fileNum = ((Math.round(num) - 1) % 30) + 1;
+    const fileNum = ((Math.round(num) - 1) % 40) + 1;
     const key = pad2(fileNum);
 
     stopVoiceCount();
